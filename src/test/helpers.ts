@@ -1,4 +1,8 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AnalysisResult } from "@/lib/analysis/types";
+import type { HistoryEntry } from "@/lib/history/types";
 
 export async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
@@ -33,3 +37,23 @@ export const sampleAnalysis: AnalysisResult = {
   instruments: [{ label: "celesta", score: 0.7 }],
   description: "Soft music-box intro.",
 };
+
+export function sampleEntry(
+  overrides: Partial<HistoryEntry> = {},
+): HistoryEntry {
+  return {
+    id: crypto.randomUUID(),
+    createdAt: "2026-10-23T01:00:00.000Z",
+    analysis: sampleAnalysis,
+    prompt: "STYLE: ambient\nPROMPT: A dreamy piece.",
+    synthesizer: "mock",
+    model: null,
+    stopReason: "end_turn",
+    ...overrides,
+  };
+}
+
+/** 테스트마다 비어 있는 히스토리 디렉터리. */
+export async function tempHistoryDir(): Promise<string> {
+  return mkdtemp(path.join(tmpdir(), "mps-history-"));
+}

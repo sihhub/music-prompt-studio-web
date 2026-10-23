@@ -2,12 +2,15 @@
 
 import { useRef, useState } from "react";
 import type { AnalysisResult, Tag } from "@/lib/analysis/types";
+import { type HistorySync, isSavableResult } from "@/lib/history/history-state";
 import {
   isStreamRunning,
   type PromptStreamState,
 } from "@/lib/synthesis/stream-state";
 import { MAX_UPLOAD_BYTES, validateUpload } from "@/lib/upload";
 import { analyzeFile, RequestError } from "./api";
+import { HistoryPanel } from "./history-panel";
+import { useHistory } from "./use-history";
 import { usePromptStream } from "./use-prompt-stream";
 
 type AnalysisState =
@@ -22,10 +25,34 @@ export function Studio() {
   });
   const analyzeRef = useRef<AbortController | null>(null);
   const prompt = usePromptStream();
+  const history = useHistory();
+  /** 지금 화면의 생성 결과가 히스토리의 어느 항목인지 — 저장 상태를 프롬프트 패널에 보여주려고. */
+  const [currentEntryId, setCurrentEntryId] = useState<string | null>(null);
+
+  function generate(analysis: AnalysisResult) {
+    setCurrentEntryId(null);
+    void prompt.start(analysis, {
+      onDone: (result) => {
+        if (!isSavableResult(result)) return;
+        const id = crypto.randomUUID();
+        setCurrentEntryId(id);
+        history.save({
+          id,
+          createdAt: new Date().toISOString(),
+          analysis,
+          prompt: result.text,
+          synthesizer: result.synthesizer ?? "unknown",
+          model: result.model,
+          stopReason: result.stopReason,
+        });
+      },
+    });
+  }
 
   async function handleFile(file: File) {
     analyzeRef.current?.abort();
     prompt.reset();
+    setCurrentEntryId(null);
 
     const invalid = validateUpload(file);
     if (invalid) {
@@ -40,7 +67,7 @@ export function Studio() {
       const analysis = await analyzeFile(file, run.signal);
       setAnalysisState({ status: "done", analysis });
       // 업로드 → 분석 → 합성을 한 번에 잇는다. 다시 생성은 버튼으로.
-      void prompt.start(analysis);
+      generate(analysis);
     } catch (err) {
       if (run.signal.aborted) return;
       setAnalysisState({
@@ -55,6 +82,8 @@ export function Studio() {
 
   const analysis =
     analysisState.status === "done" ? analysisState.analysis : null;
+  const saveStatus =
+    history.items.find((item) => item.id === currentEntryId)?.sync ?? null;
 
   return (
     <div className="flex flex-col gap-8">
@@ -98,9 +127,20 @@ export function Studio() {
       <Section step={3} title="생성 프롬프트">
         <PromptPanel
           state={prompt.state}
+          saveStatus={saveStatus}
           canRegenerate={analysis !== null}
           onCancel={prompt.cancel}
-          onRegenerate={() => analysis && void prompt.start(analysis)}
+          onRegenerate={() => analysis && generate(analysis)}
+        />
+      </Section>
+
+      <Section step={4} title="히스토리">
+        <HistoryPanel
+          status={history.status}
+          notice={history.notice}
+          items={history.items}
+          onRetry={history.save}
+          onRemove={history.remove}
         />
       </Section>
     </div>
@@ -205,13 +245,21 @@ function statusText(state: PromptStreamState): string {
   }
 }
 
+const SAVE_STATUS_TEXT: Record<HistorySync, string> = {
+  saving: "히스토리에 저장 중…",
+  saved: "히스토리에 저장됨",
+  failed: "히스토리 저장 실패 — 아래 목록에서 다시 시도할 수 있습니다",
+};
+
 function PromptPanel({
   state,
+  saveStatus,
   canRegenerate,
   onCancel,
   onRegenerate,
 }: {
   state: PromptStreamState;
+  saveStatus: HistorySync | null;
   canRegenerate: boolean;
   onCancel: () => void;
   onRegenerate: () => void;
@@ -267,6 +315,12 @@ function PromptPanel({
         <p className="text-xs text-zinc-400">
           synthesizer: {state.synthesizer}
           {state.model && ` · ${state.model}`}
+          {saveStatus && (
+            <span className={saveStatus === "failed" ? "text-red-600" : ""}>
+              {" · "}
+              {SAVE_STATUS_TEXT[saveStatus]}
+            </span>
+          )}
         </p>
       )}
     </div>

@@ -9,6 +9,8 @@ export const PROMPT_SECTIONS = [
   "EXCLUDE",
 ] as const;
 
+export type PromptSection = (typeof PROMPT_SECTIONS)[number];
+
 // 바이트가 고정된 문자열이어야 나중에 프롬프트 캐싱을 붙일 때 접두사가 맞는다.
 // 요청마다 바뀌는 값(분석 결과)은 전부 user 메시지로 보낸다.
 export const SYSTEM_PROMPT = `You turn a reference track's analysis into a prompt for a text-to-music generator. The primary target is ElevenLabs Music.
