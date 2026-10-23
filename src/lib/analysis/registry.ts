@@ -11,7 +11,7 @@ const analyzers: Record<string, () => AudioAnalyzer> = {
 };
 
 export function getAnalyzer(): AudioAnalyzer {
-  const id = process.env.ANALYZER ?? "mock";
+  const id = process.env.ANALYZER || "mock";
   const create = analyzers[id];
   if (!create) {
     throw new Error(
