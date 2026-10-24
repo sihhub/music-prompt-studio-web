@@ -11,12 +11,30 @@ export function isAudioFile(file: { name: string; type: string }): boolean {
   return file.type.startsWith("audio/") || AUDIO_EXTENSIONS.test(file.name);
 }
 
-export function validateUpload(file: {
-  name: string;
-  type: string;
-  size: number;
-}): string | null {
+export function fileExtension(name: string): string {
+  return name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+}
+
+/** `<input accept>` 값. 분석기가 포맷을 제한하면 그 확장자만, 아니면 오디오 전부. */
+export function acceptAttribute(extensions: readonly string[] | null): string {
+  return extensions ? extensions.map((ext) => `.${ext}`).join(",") : "audio/*";
+}
+
+export function acceptLabel(extensions: readonly string[] | null): string {
+  return (extensions ?? ["mp3", "wav", "m4a", "flac"]).join(" · ");
+}
+
+export function validateUpload(
+  file: { name: string; type: string; size: number },
+  acceptedExtensions: readonly string[] | null = null,
+): string | null {
   if (!isAudioFile(file)) return "오디오 파일만 올릴 수 있습니다.";
+  if (
+    acceptedExtensions &&
+    !acceptedExtensions.includes(fileExtension(file.name))
+  ) {
+    return `이 분석기는 ${acceptLabel(acceptedExtensions)} 파일만 받습니다.`;
+  }
   if (file.size > MAX_UPLOAD_BYTES) {
     return `파일이 너무 큽니다 (최대 ${MAX_UPLOAD_BYTES / 1024 / 1024}MB).`;
   }

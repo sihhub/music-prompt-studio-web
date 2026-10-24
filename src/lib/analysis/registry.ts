@@ -1,17 +1,24 @@
 import { mockDelay } from "@/lib/util";
+import { createCyaniteAnalyzer } from "./cyanite-analyzer";
 import { createMockAnalyzer } from "./mock-analyzer";
 import type { AudioAnalyzer } from "./types";
 
-/**
- * ANALYZER 환경변수로 어댑터를 고른다. 실제 벤더(cyanite / mureka / gemini)는
- * 키·과금 확인 후 여기에 한 줄씩 추가한다.
- */
 const analyzers: Record<string, () => AudioAnalyzer> = {
+  cyanite: () =>
+    createCyaniteAnalyzer({
+      accessToken: process.env.CYANITE_ACCESS_TOKEN ?? "",
+    }),
   mock: () => createMockAnalyzer({ latencyMs: mockDelay(800) }),
 };
 
+/**
+ * ANALYZER 미지정 시: Cyanite 토큰이 있으면 cyanite, 없으면 mock.
+ * `??`가 아니라 `||` — .env.example을 복사하면 빈 문자열로 들어온다.
+ */
 export function getAnalyzer(): AudioAnalyzer {
-  const id = process.env.ANALYZER || "mock";
+  const id =
+    process.env.ANALYZER ||
+    (process.env.CYANITE_ACCESS_TOKEN ? "cyanite" : "mock");
   const create = analyzers[id];
   if (!create) {
     throw new Error(

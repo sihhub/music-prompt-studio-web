@@ -7,7 +7,12 @@ import {
   isStreamRunning,
   type PromptStreamState,
 } from "@/lib/synthesis/stream-state";
-import { MAX_UPLOAD_BYTES, validateUpload } from "@/lib/upload";
+import {
+  acceptAttribute,
+  acceptLabel,
+  MAX_UPLOAD_BYTES,
+  validateUpload,
+} from "@/lib/upload";
 import { analyzeFile, RequestError } from "./api";
 import { HistoryPanel } from "./history-panel";
 import { useHistory } from "./use-history";
@@ -19,7 +24,11 @@ type AnalysisState =
   | { status: "done"; analysis: AnalysisResult }
   | { status: "error"; message: string };
 
-export function Studio() {
+export function Studio({
+  acceptedExtensions,
+}: {
+  acceptedExtensions: readonly string[] | null;
+}) {
   const [analysisState, setAnalysisState] = useState<AnalysisState>({
     status: "idle",
   });
@@ -54,7 +63,7 @@ export function Studio() {
     prompt.reset();
     setCurrentEntryId(null);
 
-    const invalid = validateUpload(file);
+    const invalid = validateUpload(file, acceptedExtensions);
     if (invalid) {
       setAnalysisState({ status: "error", message: invalid });
       return;
@@ -91,11 +100,12 @@ export function Studio() {
         <label className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center transition-colors hover:border-zinc-500 dark:border-zinc-700 dark:hover:border-zinc-500">
           <span className="font-medium">오디오 파일 선택</span>
           <span className="text-sm text-zinc-500">
-            mp3 · wav · m4a · flac — {MAX_UPLOAD_BYTES / 1024 / 1024}MB 이하
+            {acceptLabel(acceptedExtensions)} — {MAX_UPLOAD_BYTES / 1024 / 1024}
+            MB 이하
           </span>
           <input
             type="file"
-            accept="audio/*"
+            accept={acceptAttribute(acceptedExtensions)}
             className="sr-only"
             onChange={(e) => {
               const file = e.target.files?.[0];

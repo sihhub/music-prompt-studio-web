@@ -41,5 +41,21 @@ export type AnalysisResult = z.infer<typeof AnalysisResultSchema>;
  */
 export interface AudioAnalyzer {
   readonly id: string;
+  /** 받는 확장자. null이면 오디오 전부. 벤더가 포맷을 제한하면(Cyanite는 mp3만) 여기서 알린다. */
+  readonly acceptedExtensions: readonly string[] | null;
   analyze(file: File): Promise<AnalysisResult>;
+}
+
+/**
+ * 사용자에게 그대로 보여줄 수 있는 분석 실패. 벤더 에러 → 한국어 메시지 변환은 어댑터 안에서 하고,
+ * 라우트는 status와 message만 옮긴다. 그 외 예외는 라우트가 일반 메시지로 감싼다.
+ */
+export class AnalysisError extends Error {
+  constructor(
+    message: string,
+    readonly status: 429 | 502 | 504 = 502,
+  ) {
+    super(message);
+    this.name = "AnalysisError";
+  }
 }

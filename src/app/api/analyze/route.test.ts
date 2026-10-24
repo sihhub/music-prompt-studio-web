@@ -43,6 +43,15 @@ describe("POST /api/analyze", () => {
     expect(res.status).toBe(415);
   });
 
+  it("rejects formats the configured analyzer does not take, naming what it does", async () => {
+    vi.stubEnv("ANALYZER", "cyanite");
+    const res = await POST(
+      upload(new File([new Uint8Array(16)], "ref.wav", { type: "audio/wav" })),
+    );
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toContain("mp3");
+  });
+
   it("rejects files over the upload limit", async () => {
     const res = await POST(
       upload(

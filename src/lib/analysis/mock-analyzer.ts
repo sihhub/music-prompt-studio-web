@@ -22,6 +22,7 @@ export function createMockAnalyzer(
 
   return {
     id: "mock",
+    acceptedExtensions: null,
     async analyze(file): Promise<AnalysisResult> {
       await sleep(latencyMs);
       const seed = stableHash(`${file.name}:${file.size}`);
