@@ -16,7 +16,7 @@ describe("parsePromptSections", () => {
 
     expect(Object.keys(sections)).toEqual([...PROMPT_SECTIONS]);
     expect(sections.STRUCTURE?.split("\n")).toHaveLength(4);
-    expect(sections.EXCLUDE).toBe("none");
+    expect(sections.EXCLUDE).toBe("drum kit, electric guitar, choir");
   });
 
   it("tolerates markdown around labels and ignores a preamble", () => {

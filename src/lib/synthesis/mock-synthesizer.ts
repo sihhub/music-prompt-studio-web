@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "@/lib/analysis/types";
+import type { AnalysisResult, Tag } from "@/lib/analysis/types";
 import { sleep } from "@/lib/util";
 import type { PromptSynthesizer } from "./types";
 
@@ -26,28 +26,71 @@ export function createMockSynthesizer(
   };
 }
 
+// 시스템 프롬프트가 요구하는 규칙(악기는 비중 순, 제외 목록은 비우지 않음)을 mock도 지킨다 —
+// 비교 화면과 테스트가 실제 출력과 같은 모양을 보게.
+const COMMON_INTRUDERS = ["drum kit", "electric guitar", "choir"];
+
 function renderMockPrompt(a: AnalysisResult): string {
-  const labels = (tags: { label: string }[]) =>
-    tags.map((t) => t.label).join(", ");
+  const byScore = (tags: Tag[]) =>
+    [...tags].sort((x, y) => y.score - x.score).map((t) => t.label);
+  const genres = byScore(a.genres);
+  const moods = byScore(a.moods);
+  const instruments = byScore(a.instruments);
+  const energy =
+    a.energy === null
+      ? null
+      : a.energy < 0.4
+        ? "calm"
+        : a.energy < 0.7
+          ? "moderate"
+          : "driving";
   const vocals =
     a.vocals && (a.vocals === "none" ? "instrumental" : `${a.vocals} vocals`);
+
   const style = [
-    labels(a.genres),
-    labels(a.moods),
+    ...genres,
+    ...moods,
     a.bpm && `${a.bpm} BPM`,
     a.key,
+    energy,
     vocals,
   ].filter(Boolean);
 
+  const exclude = [
+    ...(a.vocals === "none" ? ["vocals"] : []),
+    ...COMMON_INTRUDERS.filter((name) => !instruments.includes(name)),
+  ];
+
+  const lead = instruments[0] ?? "piano";
+  const tempoKey = [a.bpm && `${a.bpm} BPM`, a.key].filter(Boolean).join(", ");
+
   return [
     `STYLE: ${style.join(", ")}`,
-    `INSTRUMENTATION: ${labels(a.instruments)}`,
+    `INSTRUMENTATION: ${instruments.join(", ")}`,
     "STRUCTURE:",
-    "Intro (0:00-0:20): sparse lead motif over soft pad",
-    "Verse (0:20-1:00): full rhythm enters, motif develops",
-    "Chorus (1:00-1:40): widest arrangement, strings swell",
-    "Outro (1:40-2:00): strip back to the opening motif",
-    `PROMPT: [mock] A ${labels(a.moods)} ${labels(a.genres)} piece led by ${labels(a.instruments)}. ${a.description ?? ""}`,
-    "EXCLUDE: none",
+    ...renderStructure(a.source.durationSec ?? 120, lead),
+    `PROMPT: [mock] A ${moods.join(", ")} ${genres.join(" / ")} piece led by ${lead}` +
+      (instruments.length > 1
+        ? `, with ${instruments.slice(1).join(" and ")} underneath`
+        : "") +
+      (tempoKey ? `, at ${tempoKey}` : "") +
+      `. ${a.description ?? "Opens sparse, fills out through the middle, and strips back at the end."}`,
+    `EXCLUDE: ${exclude.length > 0 ? exclude.join(", ") : "none"}`,
   ].join("\n");
+}
+
+function renderStructure(durationSec: number, lead: string): string[] {
+  const bounds = [0, 0.15, 0.45, 0.8, 1].map((ratio) =>
+    Math.round(durationSec * ratio),
+  );
+  const mmss = (sec: number) =>
+    `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const span = (i: number) => `(${mmss(bounds[i]!)}-${mmss(bounds[i + 1]!)})`;
+
+  return [
+    `Intro ${span(0)}: sparse ${lead} motif over soft pad`,
+    `Verse ${span(1)}: full arrangement enters, motif develops`,
+    `Chorus ${span(2)}: widest arrangement, pads swell`,
+    `Outro ${span(3)}: strip back to the opening motif`,
+  ];
 }
