@@ -113,6 +113,38 @@ describe("createClaudeSynthesizer", () => {
     logged.mockRestore();
   });
 
+  it("tells a low credit balance apart from other bad requests", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = fakeClient({
+      // 실제 응답 본문 모양 (2026-11-10 실호출).
+      error: new Anthropic.BadRequestError(
+        400,
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message:
+              "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+          },
+        },
+        undefined,
+        new Headers(),
+      ),
+    });
+
+    const events = await collect(
+      createClaudeSynthesizer(client).synthesize(sampleAnalysis, {
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      message: expect.stringContaining("크레딧"),
+    });
+    logged.mockRestore();
+  });
+
   it("ends quietly when the request was aborted", async () => {
     const controller = new AbortController();
     controller.abort();

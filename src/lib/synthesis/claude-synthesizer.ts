@@ -63,6 +63,13 @@ function describeError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) {
     return "Claude API 인증에 실패했습니다. ANTHROPIC_API_KEY를 확인하세요.";
   }
+  // 크레딧 부족은 다른 잘못된 요청과 같은 400으로 와서 메시지로만 가를 수 있다.
+  if (
+    err instanceof Anthropic.BadRequestError &&
+    err.message.includes("credit balance")
+  ) {
+    return "Claude API 크레딧이 부족합니다. Console의 Plans & Billing을 확인하세요.";
+  }
   if (err instanceof Anthropic.RateLimitError) {
     return "요청이 몰려 잠시 제한되었습니다. 잠시 후 다시 시도하세요.";
   }
