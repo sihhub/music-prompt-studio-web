@@ -16,12 +16,14 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.1.0",
     "@google/genai": "^2.32.0",
+    "@neondatabase/serverless": "^1.2.0",
     "next": "16.4.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.14",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
