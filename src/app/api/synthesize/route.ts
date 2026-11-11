@@ -24,6 +24,7 @@ export async function POST(request: Request) {
 
   // 클라이언트가 끊는 경로가 둘이다: 요청 자체의 abort, 응답 스트림의 cancel.
   // 어느 쪽이든 LLM 호출까지 끊어야 토큰이 계속 나가지 않는다.
+  // Vercel에서는 vercel.json의 supportsCancellation이 켜져 있어야 연결 끊김이 여기까지 온다.
   const cancel = new AbortController();
   const signal = AbortSignal.any([request.signal, cancel.signal]);
   const events = synthesizeSafely(parsed.data.analysis, signal);
