@@ -8,7 +8,12 @@ import type { PromptSynthesizer } from "./types";
  * 첫 모델은 GEMINI_MODEL로 바꿀 수 있다.
  */
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
-export const GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite"];
+// 무료 등급 한도는 모델별이다(2026-11-12 콘솔): 3.6-flash 분당 5·하루 20회, flash-lite 둘은 분당 15·하루 500회.
+// 세 방향을 동시에 보내면 첫 모델의 하루 한도가 금방 차서, 한도가 큰 모델을 둘 이어 둔다.
+export const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
 
 /** SDK에서 합성기가 쓰는 부분 — 테스트가 가짜를 끼우는 자리. */
 export type GeminiClient = Pick<GoogleGenAI, "models">;
@@ -34,11 +39,11 @@ export function createGeminiSynthesizer(options: {
 
   return {
     id: "gemini",
-    async *synthesize(analysis, { signal }) {
+    async *synthesize(analysis, { signal, direction }) {
       yield { type: "start", synthesizer: "gemini" };
 
       const request = {
-        contents: buildUserMessage(analysis),
+        contents: buildUserMessage(analysis, direction),
         config: {
           systemInstruction: SYSTEM_PROMPT,
           maxOutputTokens: 16000,
@@ -47,7 +52,13 @@ export function createGeminiSynthesizer(options: {
           // SDK가 끊는 건 연결뿐이다 — 서버 쪽 생성은 끝까지 갈 수 있다(SDK 문서).
           abortSignal: signal,
           // SDK 재시도는 응답 헤더 전 실패에만 걸린다. 스트림 도중 실패는 아래에서 모델을 바꿔 다시 한다.
-          httpOptions: { retryOptions: { attempts: 2 } },
+          // 429는 재시도에서 뺀다 — 1~2초 뒤 같은 모델은 여전히 한도라, 바로 다음 모델로 넘기는 게 빠르다.
+          httpOptions: {
+            retryOptions: {
+              attempts: 2,
+              httpStatusCodes: [408, 500, 502, 503, 504],
+            },
+          },
         },
       };
       let thinking = false;

@@ -29,7 +29,7 @@ flowchart LR
     AA -- "AnalysisResult (zod 재검증)" --> A
     A -- "{ analysis }" --> U
 
-    U -- "② { analysis }" --> S
+    U -- "② { analysis, direction } × 3<br/>(방향마다 따로)" --> S
     S --> PS
     PS -- "SynthesisEvent 이벤트" --> S
     S -- "NDJSON 스트림" --> U
@@ -48,13 +48,14 @@ flowchart TD
     F["1 레퍼런스 업로드<br/>파일 선택"] --> V{"클라이언트 검증<br/>포맷 · 4MB"}
     V -- "통과 → 서버 분석" --> AN["2 분석 결과<br/>BPM · Key · 태그"]
     V -- "실패" --> E1["오류 문구<br/>(서버로 안 보냄)"]
-    AN -- "자동으로 이어서" --> P["3 생성 프롬프트<br/>글자가 흘러나온다<br/>(중지 · 다시 생성)"]
-    P -- "done이면 자동 저장" --> HI["4 히스토리<br/>목록 · 1개 보기 · 2개 비교"]
+    AN -- "자동으로 이어서" --> P["3 생성 프롬프트<br/>충실 · 변주 · 실험 카드가 동시에 흐른다<br/>(카드마다 중지 · 다시 생성 · 복사)"]
+    P -- "done인 카드마다 자동 저장" --> HI["4 히스토리<br/>목록 · 1개 보기 · 2개 비교"]
 ```
 
 ## 3. 요청 순서
 
-업로드 한 번에 오가는 요청 전부. 히스토리 목록(`GET /api/history`)은 페이지를 열 때 따로 한 번 받는다.
+업로드 한 번에 오가는 요청 전부. 합성은 방향 셋이 동시에 나가고, 그림은 그중 하나의 흐름이다 —
+나머지 둘도 똑같이 따로 돈다. 히스토리 목록(`GET /api/history`)은 페이지를 열 때 따로 한 번 받는다.
 
 ```mermaid
 sequenceDiagram
@@ -73,7 +74,14 @@ sequenceDiagram
     AR->>AR: 같은 검증을 서버에서 한 번 더
     AR-->>C: { analysis }
 
-    C->>SR: POST { analysis }
+    par 세 방향이 동시에
+        C->>SR: POST { analysis, direction: faithful }
+    and
+        C->>SR: POST { analysis, direction: variation }
+    and
+        C->>SR: POST { analysis, direction: experimental }
+    end
+    Note over C,LLM: 아래는 한 방향의 흐름 (셋이 각자 따로)
     SR-->>C: start
     SR->>LLM: 스트리밍 호출
     LLM-->>SR: 생각 요약
@@ -85,14 +93,43 @@ sequenceDiagram
     SR-->>C: done (stopReason, model)
 
     C->>C: id = randomUUID(), 목록에 "저장 중"으로 먼저 그린다
-    C->>HR: PUT { analysis, prompt, ... }
+    C->>HR: PUT { analysis, prompt, direction, ... }
     HR->>DB: put(ownerId, entry)
     DB-->>HR: entry
     HR-->>C: { entry } (+ 첫 저장이면 mps_owner 쿠키)
     C->>C: "저장됨"으로 확정
 ```
 
-## 4. 어댑터 선택 규칙
+## 4. 세 방향 — 카드마다 따로 도는 스트림
+
+분석 하나로 방향이 다른 프롬프트 셋을 동시에 만든다. 셋을 한 스트림에 섞지 않고 **요청·상태·AbortController를
+방향마다 따로** 둔다 — 그래야 하나만 멈추거나 다시 만들 수 있고, 하나가 실패해도 나머지가 끝까지 간다.
+
+```mermaid
+flowchart LR
+    AN["분석 결과"] --> F["충실 카드<br/>AbortController 1"]
+    AN --> V["변주 카드<br/>AbortController 2"]
+    AN --> E["실험 카드<br/>AbortController 3"]
+    F --> RF["POST direction=faithful"]
+    V --> RV["POST direction=variation"]
+    E --> RE["POST direction=experimental"]
+    RF --> SP["같은 시스템 프롬프트<br/>(세 방향 규칙 전부)<br/>+ user 메시지의 Direction 한 줄"]
+    RV --> SP
+    RE --> SP
+```
+
+| 방향                | 지키는 것                      | 바꿔도 되는 것                       |
+| ------------------- | ------------------------------ | ------------------------------------ |
+| 충실 `faithful`     | 전부                           | 없음 — 분석에 있는 것만 쓴다         |
+| 변주 `variation`    | 장르 · 무드 · 측정값           | 받침 악기 한두 개, 리드, 구성의 흐름 |
+| 실험 `experimental` | 무드 · 에너지 · 템포 등 측정값 | 장르(이웃 장르로), 악기 구성         |
+
+- 방향 규칙을 시스템 프롬프트에 셋 다 적어 두는 이유: 동시에 나가는 세 요청이 같은 접두사를 써서 캐싱이 맞는다.
+- 카드의 「중지」는 그 카드의 컨트롤러만, 「모두 중지」는 셋 다 끊는다. 「다시 생성」도 그 방향만 새로 보낸다.
+- 하나가 오류·끊김으로 끝나도 그 카드에만 표시된다. `done`으로 끝난 카드는 각자 히스토리에 저장된다(`direction` 포함).
+- 고르기는 카드의 「복사」 — 생성기에 붙여 넣는 게 최종 선택이라서.
+
+## 5. 어댑터 선택 규칙
 
 세 registry가 같은 모양이다: 명시 변수가 있으면 그것, 없으면 **키가 있는 쪽**, 아무것도 없으면 로컬에서 도는 것.
 그래서 키 없이 clone해도 mock으로 전부 돈다. 왼쪽 칸부터 보고 처음 걸리는 것을 쓴다.
@@ -110,7 +147,7 @@ sequenceDiagram
 
 배포가 mock 분석기인 이유와 `ANTHROPIC_API_KEY`를 넣지 않는 이유는 CLAUDE.md 「배포 환경변수」.
 
-## 5. 스트림 — 이벤트와 화면 상태
+## 6. 스트림 — 이벤트와 화면 상태
 
 서버는 NDJSON 한 줄에 이벤트 하나를 보낸다. 클라이언트는 줄마다 zod로 검증하고 `applySynthesisEvent`(순수 함수)로
 화면 상태를 바꾼다.
@@ -135,37 +172,36 @@ stateDiagram-v2
 - `start`는 상태를 바꾸지 않고 합성기 이름만 남긴다. `text`는 받은 글자 뒤에 이어 붙인다.
 - **끊김**: `done`도 `error`도 없이 스트림이 닫히면 서버가 중간에 죽은 것(타임아웃 등) — "응답이 중간에 끊겼습니다".
 - `done`이어도 `stopReason`이 `max_tokens`·`refusal`이면 빨간 안내를 띄운다. 저장은 `refusal`·빈 텍스트만 뺀다.
-- 새 생성을 시작하면 이전 실행의 늦은 이벤트는 버린다(`runRef` 비교) — 화면을 덮어쓰지 않게.
+- 이 상태는 카드(방향)마다 하나씩 있다. 같은 방향에서 새 생성을 시작하면 이전 실행의 늦은 이벤트는 버린다
+  (방향별 컨트롤러 비교) — 화면을 덮어쓰지 않게.
 
-## 6. Gemini 모델 폴백
+## 7. Gemini 모델 폴백
 
 무료 등급은 모델마다 혼잡(503)·한도(429)가 오간다. **첫 텍스트를 보내기 전**에 실패하면 다음 모델로 처음부터
 다시 하고, 그 뒤에 실패하면 오류로 끝낸다 — 이미 화면에 나간 글자가 두 번 찍히지 않게.
 
 ```mermaid
-flowchart TD
-    START["start 이벤트"] --> M1["gemini-3.6-flash 호출"]
-    M1 -- "정상 종료" --> DONE["done"]
-    M1 -- "503 · 429" --> Q{"텍스트를<br/>이미 보냈나?"}
-    Q -- "아니오" --> M2["gemini-3.5-flash-lite로<br/>처음부터 다시"]
-    Q -- "예" --> ERR["error 이벤트"]
-    M2 -- "정상 종료" --> DONE
-    M2 -- "실패" --> ERR
-    M1 -- "그 밖의 오류" --> ERR
+flowchart LR
+    M1["gemini-3.6-flash<br/>분당 5 · 하루 20회"] -- "503 · 429<br/>텍스트 전" --> M2["gemini-3.5-flash-lite<br/>분당 15 · 하루 500회"]
+    M2 -- "503 · 429<br/>텍스트 전" --> M3["gemini-3.1-flash-lite<br/>분당 15 · 하루 500회"]
+    M3 -- "실패" --> ERR["error 이벤트"]
 ```
 
-첫 모델은 `GEMINI_MODEL`로 바꿀 수 있다. SDK 자체 재시도(`attempts: 2`)는 응답 헤더 전 실패에만 걸린다.
+어느 모델이든 정상 종료하면 그 자리에서 `done`이다. 텍스트가 나간 뒤의 실패와 그 밖의 오류(키 오류 등)도
+다음 모델로 넘기지 않고 바로 `error`로 끝낸다. 한도는 AI Studio 콘솔 기준(2026-11-12). 세 방향을 동시에 보내면 첫 모델의 하루 한도가 금방 차고, 그 뒤로는
+flash-lite가 받는다. 첫 모델은 `GEMINI_MODEL`로 바꿀 수 있다.
+SDK 자체 재시도(`attempts: 2`)는 응답 헤더 전 503 등에만 걸고 429는 뺐다 — 1~2초 뒤 같은 모델도 한도라서.
 스트림 도중 503은 위 폴백이 맡는다.
 Claude 합성기는 이 폴백을 서버 측(`fallbacks: "default"`)에 맡긴다.
 
-## 7. 중지 경로
+## 8. 중지 경로
 
 중지 버튼 하나가 LLM 호출까지 이어져야 끊긴 뒤에 토큰이 계속 나가지 않는다. 서버는 끊김을 두 갈래로 받는다 —
 요청 자체의 abort와 응답 스트림의 `cancel()` — 그래서 둘을 `AbortSignal.any`로 묶는다.
 
 ```mermaid
 flowchart LR
-    B["중지 버튼"] --> AC["AbortController.abort()"]
+    B["카드의 중지 버튼<br/>(모두 중지는 셋 다)"] --> AC["그 방향의<br/>AbortController.abort()"]
     AC --> FE["fetch 취소"]
     AC --> RN["readNdjson finally<br/>reader.cancel()"]
 
@@ -186,7 +222,7 @@ flowchart LR
 점선은 **로컬 서버에서만** 이어진다. Vercel에서는 클라이언트가 끊어도 함수가 끝까지 돈다 —
 CLAUDE.md 「알려진 제약」. 화면은 어느 쪽이든 즉시 멈춘다.
 
-## 8. 히스토리 — 두 층 상태와 낙관적 업데이트
+## 9. 히스토리 — 두 층 상태와 낙관적 업데이트
 
 기준 상태(`historyReducer`: 서버가 확인한 것 + 저장에 실패한 것) 위에 `useOptimistic` 층(`applyPendingOp`:
 응답을 기다리는 저장·삭제)을 겹쳐 그린다. 요청이 끝나면 React가 위 층을 버린다.
@@ -216,7 +252,7 @@ flowchart LR
 - **저장소**: 로컬 `file`은 한 인스턴스 안에서 같은 소유자의 쓰기를 줄 세운다. 배포 `postgres`는 인스턴스가 여럿이라
   문장 단위 원자성에 맡긴다(`ON CONFLICT DO NOTHING` → 기존 행 조회, 100개 상한은 저장 뒤 `DELETE`).
 
-## 9. 비교
+## 10. 비교
 
 모델 출력은 JSON이 아니라 라벨 섹션 텍스트라(스트리밍 중에도 읽을 수 있게), 비교는 클라이언트가 텍스트를 나눠서 한다.
 
@@ -231,7 +267,7 @@ flowchart TD
 
 태그 섹션의 순서를 유지하는 이유: 악기 순서가 곧 믹스 비중이라, 같은 태그라도 순서가 다르면 다른 결과가 나온다.
 
-## 10. 배포 구성
+## 11. 배포 구성
 
 ```mermaid
 flowchart LR
@@ -243,4 +279,5 @@ flowchart LR
 
 - 첫 화면(`page.tsx`)은 정적 셸이라 엣지 캐시에서 바로 온다. 분석기가 받는 포맷은 빌드 시점 값이라 셸에 그대로 들어간다.
 - 함수 요청 바디 한도 4.5MB → 업로드 상한 4MB (CLAUDE.md 「알려진 제약」).
-- `vercel.json`의 `supportsCancellation`은 합성 라우트에만 켜 두었다 — 7번 그림의 점선 참고.
+- `vercel.json`의 `supportsCancellation`은 합성 라우트에만 켜 두었다 — 8번 그림의 점선 참고.
+- 생성 한 번에 합성 함수가 세 번(방향마다) 호출된다.

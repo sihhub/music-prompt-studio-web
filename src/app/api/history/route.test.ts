@@ -107,6 +107,30 @@ describe("/api/history", () => {
     expect(await listFor(owner)).toEqual([]);
   });
 
+  it("keeps the direction an entry was generated with", async () => {
+    const id = crypto.randomUUID();
+    const res = await PUT(
+      request("PUT", id, { body: { ...body(), direction: "variation" } }),
+      ctx(id),
+    );
+    const owner = ownerCookie(res)!;
+
+    expect(await listFor(owner)).toEqual([
+      expect.objectContaining({ id, direction: "variation" }),
+    ]);
+    expect(
+      (
+        await PUT(
+          request("PUT", crypto.randomUUID(), {
+            owner,
+            body: { ...body(), direction: "louder" },
+          }),
+          ctx(crypto.randomUUID()),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
   it("rejects malformed ids and bodies", async () => {
     const id = crypto.randomUUID();
     expect(

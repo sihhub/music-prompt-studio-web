@@ -5,6 +5,7 @@ import {
   PROMPT_SECTIONS,
   SYSTEM_PROMPT,
 } from "./build-prompt";
+import { PROMPT_DIRECTIONS } from "./directions";
 
 describe("SYSTEM_PROMPT", () => {
   it("names every section once, in output order, in the Output block", () => {
@@ -28,6 +29,17 @@ describe("SYSTEM_PROMPT", () => {
     expect(SYSTEM_PROMPT).toMatch(/do not round/i);
   });
 
+  it("defines every direction in one block before the Output block", () => {
+    // 방향 규칙이 시스템 프롬프트에 다 있어야 동시에 나가는 세 요청이 같은 접두사를 쓴다.
+    const block = SYSTEM_PROMPT.slice(
+      SYSTEM_PROMPT.indexOf("## Direction"),
+      SYSTEM_PROMPT.indexOf("## Output"),
+    );
+    for (const direction of PROMPT_DIRECTIONS) {
+      expect(block).toContain(`\n- ${direction}:`);
+    }
+  });
+
   it("is ASCII-only so a cached prefix stays byte-stable across editors", () => {
     expect(/^[\x09\x0A\x20-\x7E]*$/.test(SYSTEM_PROMPT)).toBe(true);
   });
@@ -40,5 +52,12 @@ describe("buildUserMessage", () => {
     expect(message).toContain("<analysis>");
     expect(message).toContain('"bpm": null');
     expect(message).toContain('"fileName": "reference.mp3"');
+  });
+
+  it("names the direction, faithful by default", () => {
+    expect(buildUserMessage(sampleAnalysis)).toContain("Direction: faithful");
+    expect(buildUserMessage(sampleAnalysis, "experimental")).toContain(
+      "Direction: experimental",
+    );
   });
 });

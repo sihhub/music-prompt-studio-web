@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AnalysisResultSchema } from "@/lib/analysis/types";
+import { PromptDirectionSchema } from "@/lib/synthesis/directions";
 
 /** 소유자 한 명이 가질 수 있는 항목 수. 넘으면 오래된 것부터 버린다. */
 export const MAX_HISTORY_ENTRIES = 100;
@@ -20,6 +21,8 @@ export const HistoryEntryBodySchema = z.object({
   synthesizer: z.string().min(1),
   model: z.string().nullable(),
   stopReason: z.string().nullable(),
+  /** 방향을 나누기 전에 저장된 항목에는 없다. */
+  direction: PromptDirectionSchema.optional(),
 });
 
 export const HistoryEntrySchema = HistoryEntryBodySchema.extend({

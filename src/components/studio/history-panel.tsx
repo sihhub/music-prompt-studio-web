@@ -7,6 +7,7 @@ import {
   PROMPT_SECTIONS,
   type PromptSection,
 } from "@/lib/synthesis/build-prompt";
+import { DIRECTION_LABELS } from "@/lib/synthesis/directions";
 import { parsePromptSections } from "@/lib/synthesis/parse-sections";
 
 const MAX_SELECTED = 2;
@@ -137,6 +138,7 @@ const timeFormat = new Intl.DateTimeFormat("ko-KR", {
 function EntryMeta({ entry }: { entry: HistoryEntry }) {
   return (
     <>
+      {entry.direction && `${DIRECTION_LABELS[entry.direction].name} · `}
       {timeFormat.format(new Date(entry.createdAt))} ·{" "}
       {entry.model ?? entry.synthesizer}
       {entry.stopReason === "max_tokens" && " · 길이 한도에서 잘림"}

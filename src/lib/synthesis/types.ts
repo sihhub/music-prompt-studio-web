@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AnalysisResult } from "@/lib/analysis/types";
+import type { PromptDirection } from "./directions";
 
 /**
  * /api/synthesize 가 NDJSON 한 줄씩 내보내는 이벤트.
@@ -26,6 +27,7 @@ export interface PromptSynthesizer {
   readonly id: string;
   synthesize(
     analysis: AnalysisResult,
-    options: { signal: AbortSignal },
+    /** direction이 없으면 faithful. */
+    options: { signal: AbortSignal; direction?: PromptDirection },
   ): AsyncIterable<SynthesisEvent>;
 }

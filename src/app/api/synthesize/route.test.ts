@@ -32,6 +32,30 @@ describe("POST /api/synthesize", () => {
     expect(text).toContain("STYLE:");
   });
 
+  it("writes the requested direction, faithful by default", async () => {
+    const text = async (body: unknown) => {
+      const res = await POST(request(body));
+      const events = (await collect(readNdjson(res.body!))).map((e) =>
+        SynthesisEventSchema.parse(e),
+      );
+      return events.map((e) => (e.type === "text" ? e.text : "")).join("");
+    };
+
+    expect(await text({ analysis: sampleAnalysis })).toContain(
+      "[mock · faithful]",
+    );
+    expect(
+      await text({ analysis: sampleAnalysis, direction: "experimental" }),
+    ).toContain("[mock · experimental]");
+  });
+
+  it("rejects an unknown direction", async () => {
+    const res = await POST(
+      request({ analysis: sampleAnalysis, direction: "louder" }),
+    );
+    expect(res.status).toBe(400);
+  });
+
   it("rejects a malformed analysis payload", async () => {
     const res = await POST(request({ analysis: { bpm: "fast" } }));
     expect(res.status).toBe(400);

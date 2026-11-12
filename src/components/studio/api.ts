@@ -45,6 +45,7 @@ export async function putHistoryEntry({
   synthesizer,
   model,
   stopReason,
+  direction,
 }: HistoryEntry): Promise<HistoryEntry> {
   const body: HistoryEntryBody = {
     analysis,
@@ -52,6 +53,7 @@ export async function putHistoryEntry({
     synthesizer,
     model,
     stopReason,
+    direction,
   };
   const res = await fetch(`/api/history/${id}`, {
     method: "PUT",

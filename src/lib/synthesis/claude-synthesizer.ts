@@ -9,7 +9,7 @@ export function createClaudeSynthesizer(
 ): PromptSynthesizer {
   return {
     id: "claude",
-    async *synthesize(analysis, { signal }) {
+    async *synthesize(analysis, { signal, direction }) {
       yield { type: "start", synthesizer: "claude" };
 
       try {
@@ -24,7 +24,9 @@ export function createClaudeSynthesizer(
             betas: ["server-side-fallback-2026-07-01"],
             fallbacks: "default",
             system: SYSTEM_PROMPT,
-            messages: [{ role: "user", content: buildUserMessage(analysis) }],
+            messages: [
+              { role: "user", content: buildUserMessage(analysis, direction) },
+            ],
           },
           { signal },
         );

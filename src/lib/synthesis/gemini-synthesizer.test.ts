@@ -90,11 +90,43 @@ describe("createGeminiSynthesizer", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       model: GEMINI_DEFAULT_MODEL,
+      contents: expect.stringContaining("Direction: faithful"),
       config: {
         abortSignal: signal,
         thinkingConfig: { includeThoughts: true },
       },
     });
+  });
+
+  it("sends the requested direction", async () => {
+    const { client, calls } = fakeClient({
+      chunks: [textChunk("STYLE", { finishReason: "STOP" })],
+    });
+
+    await collect(
+      createGeminiSynthesizer({ client }).synthesize(sampleAnalysis, {
+        signal: new AbortController().signal,
+        direction: "variation",
+      }),
+    );
+
+    expect(calls[0]?.contents).toContain("Direction: variation");
+  });
+
+  it("leaves 429 to the model fallback instead of the SDK retry", async () => {
+    // 같은 모델을 1~2초 뒤 다시 불러도 한도는 그대로다 — 다음 모델로 바로 넘긴다.
+    const { client, calls } = fakeClient({
+      chunks: [textChunk("STYLE", { finishReason: "STOP" })],
+    });
+    await run(client);
+
+    const retry = (
+      calls[0]?.config as {
+        httpOptions: { retryOptions: { httpStatusCodes: number[] } };
+      }
+    ).httpOptions.retryOptions;
+    expect(retry.httpStatusCodes).toContain(503);
+    expect(retry.httpStatusCodes).not.toContain(429);
   });
 
   it("normalizes finish reasons to the shared stop-reason vocabulary", async () => {
@@ -137,13 +169,36 @@ describe("createGeminiSynthesizer", () => {
 
     expect(calls.map((c) => c.model)).toEqual([
       GEMINI_DEFAULT_MODEL,
-      ...GEMINI_FALLBACK_MODELS,
+      GEMINI_FALLBACK_MODELS[0],
     ]);
     expect(events.at(-1)).toEqual({
       type: "done",
       stopReason: "end_turn",
       model: GEMINI_FALLBACK_MODELS[0],
     });
+  });
+
+  it("walks the whole chain and reports the last failure", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const limited = new ApiError({
+      status: 429,
+      message: "RESOURCE_EXHAUSTED",
+    });
+    const { client, calls } = fakeClient({
+      errors: [limited, busy, limited],
+    });
+
+    const events = await run(client);
+
+    expect(calls.map((c) => c.model)).toEqual([
+      GEMINI_DEFAULT_MODEL,
+      ...GEMINI_FALLBACK_MODELS,
+    ]);
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      message: expect.stringContaining("한도"),
+    });
+    logged.mockRestore();
   });
 
   it("restarts on the next model when the stream fails before any text", async () => {
@@ -206,7 +261,11 @@ describe("createGeminiSynthesizer", () => {
       message: "RESOURCE_EXHAUSTED",
     });
     const quota = await run(
-      fakeClient({ errors: [exhausted, exhausted] }).client,
+      fakeClient({
+        errors: [GEMINI_DEFAULT_MODEL, ...GEMINI_FALLBACK_MODELS].map(
+          () => exhausted,
+        ),
+      }).client,
     );
     expect(quota.at(-1)).toEqual({
       type: "error",

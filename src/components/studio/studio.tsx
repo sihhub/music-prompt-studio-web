@@ -1,8 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AnalysisResult, Tag } from "@/lib/analysis/types";
 import { type HistorySync, isSavableResult } from "@/lib/history/history-state";
+import {
+  DIRECTION_LABELS,
+  PROMPT_DIRECTIONS,
+  type PromptDirection,
+} from "@/lib/synthesis/directions";
 import {
   isStreamRunning,
   type PromptStreamState,
@@ -16,13 +21,19 @@ import {
 import { analyzeFile, RequestError } from "./api";
 import { HistoryPanel } from "./history-panel";
 import { useHistory } from "./use-history";
-import { usePromptStream } from "./use-prompt-stream";
+import { usePromptStreams } from "./use-prompt-streams";
 
 type AnalysisState =
   | { status: "idle" }
   | { status: "loading"; fileName: string }
   | { status: "done"; analysis: AnalysisResult }
   | { status: "error"; message: string };
+
+const NO_ENTRIES: Record<PromptDirection, string | null> = {
+  faithful: null,
+  variation: null,
+  experimental: null,
+};
 
 export function Studio({
   acceptedExtensions,
@@ -33,18 +44,18 @@ export function Studio({
     status: "idle",
   });
   const analyzeRef = useRef<AbortController | null>(null);
-  const prompt = usePromptStream();
+  const prompts = usePromptStreams();
   const history = useHistory();
-  /** 지금 화면의 생성 결과가 히스토리의 어느 항목인지 — 저장 상태를 프롬프트 패널에 보여주려고. */
-  const [currentEntryId, setCurrentEntryId] = useState<string | null>(null);
+  /** 지금 화면의 카드가 히스토리의 어느 항목인지 — 저장 상태를 카드에 보여주려고. */
+  const [entryIds, setEntryIds] = useState(NO_ENTRIES);
 
-  function generate(analysis: AnalysisResult) {
-    setCurrentEntryId(null);
-    void prompt.start(analysis, {
+  function generate(analysis: AnalysisResult, direction: PromptDirection) {
+    setEntryIds((ids) => ({ ...ids, [direction]: null }));
+    void prompts.start(direction, analysis, {
       onDone: (result) => {
         if (!isSavableResult(result)) return;
         const id = crypto.randomUUID();
-        setCurrentEntryId(id);
+        setEntryIds((ids) => ({ ...ids, [direction]: id }));
         history.save({
           id,
           createdAt: new Date().toISOString(),
@@ -53,6 +64,7 @@ export function Studio({
           synthesizer: result.synthesizer ?? "unknown",
           model: result.model,
           stopReason: result.stopReason,
+          direction,
         });
       },
     });
@@ -60,8 +72,8 @@ export function Studio({
 
   async function handleFile(file: File) {
     analyzeRef.current?.abort();
-    prompt.reset();
-    setCurrentEntryId(null);
+    prompts.reset();
+    setEntryIds(NO_ENTRIES);
 
     const invalid = validateUpload(file, acceptedExtensions);
     if (invalid) {
@@ -75,8 +87,8 @@ export function Studio({
     try {
       const analysis = await analyzeFile(file, run.signal);
       setAnalysisState({ status: "done", analysis });
-      // 업로드 → 분석 → 합성을 한 번에 잇는다. 다시 생성은 버튼으로.
-      generate(analysis);
+      // 업로드 → 분석 → 합성을 한 번에 잇는다. 세 방향을 동시에 보내고, 다시 생성은 카드마다.
+      for (const direction of PROMPT_DIRECTIONS) generate(analysis, direction);
     } catch (err) {
       if (run.signal.aborted) return;
       setAnalysisState({
@@ -91,8 +103,11 @@ export function Studio({
 
   const analysis =
     analysisState.status === "done" ? analysisState.analysis : null;
-  const saveStatus =
-    history.items.find((item) => item.id === currentEntryId)?.sync ?? null;
+  const saveStatusOf = (direction: PromptDirection) =>
+    history.items.find((item) => item.id === entryIds[direction])?.sync ?? null;
+  const anyRunning = PROMPT_DIRECTIONS.some((direction) =>
+    isStreamRunning(prompts.streams[direction].status),
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -134,14 +149,34 @@ export function Studio({
         {analysis && <AnalysisCard analysis={analysis} />}
       </Section>
 
-      <Section step={3} title="생성 프롬프트">
-        <PromptPanel
-          state={prompt.state}
-          saveStatus={saveStatus}
-          canRegenerate={analysis !== null}
-          onCancel={prompt.cancel}
-          onRegenerate={() => analysis && generate(analysis)}
-        />
+      <Section
+        step={3}
+        title="생성 프롬프트"
+        action={
+          anyRunning && (
+            <button
+              type="button"
+              onClick={prompts.cancelAll}
+              className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              모두 중지
+            </button>
+          )
+        }
+      >
+        <div className="grid gap-4 lg:grid-cols-3">
+          {PROMPT_DIRECTIONS.map((direction) => (
+            <PromptCard
+              key={direction}
+              direction={direction}
+              state={prompts.streams[direction]}
+              saveStatus={saveStatusOf(direction)}
+              canRegenerate={analysis !== null}
+              onCancel={() => prompts.cancel(direction)}
+              onRegenerate={() => analysis && generate(analysis, direction)}
+            />
+          ))}
+        </div>
       </Section>
 
       <Section step={4} title="히스토리">
@@ -160,17 +195,22 @@ export function Studio({
 function Section({
   step,
   title,
+  action,
   children,
 }: {
   step: number;
   title: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold text-zinc-500">
-        {step}. {title}
-      </h2>
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-zinc-500">
+          {step}. {title}
+        </h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -261,19 +301,23 @@ const SAVE_STATUS_TEXT: Record<HistorySync, string> = {
   failed: "히스토리 저장 실패 — 아래 목록에서 다시 시도할 수 있습니다",
 };
 
-function PromptPanel({
+function PromptCard({
+  direction,
   state,
   saveStatus,
   canRegenerate,
   onCancel,
   onRegenerate,
 }: {
+  direction: PromptDirection;
   state: PromptStreamState;
   saveStatus: HistorySync | null;
   canRegenerate: boolean;
   onCancel: () => void;
   onRegenerate: () => void;
 }) {
+  const headingId = useId();
+  const { name, hint } = DIRECTION_LABELS[direction];
   const running = isStreamRunning(state.status);
   const failed =
     state.status === "error" ||
@@ -282,38 +326,54 @@ function PromptPanel({
       state.stopReason in STOP_REASON_NOTICE);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
+    <article
+      aria-labelledby={headingId}
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
+    >
+      <header className="flex flex-col">
+        <h3 id={headingId} className="font-medium">
+          {name}
+        </h3>
+        <p className="text-xs text-zinc-500">{hint}</p>
+      </header>
+      <div className="flex items-center justify-between gap-2">
         <p
           role="status"
           className={`text-sm ${failed ? "text-red-600" : "text-zinc-500"}`}
         >
           {statusText(state)}
         </p>
-        {running ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-          >
-            중지
-          </button>
-        ) : (
-          canRegenerate && (
+        <div className="flex shrink-0 gap-1.5">
+          {state.status === "done" && state.text && (
+            <CopyButton label={name} text={state.text} />
+          )}
+          {running ? (
             <button
               type="button"
-              onClick={onRegenerate}
-              className="rounded-md bg-zinc-900 px-3 py-1 text-sm text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+              onClick={onCancel}
+              aria-label={`${name} 중지`}
+              className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
             >
-              다시 생성
+              중지
             </button>
-          )
-        )}
+          ) : (
+            canRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                aria-label={`${name} 다시 생성`}
+                className="rounded-md bg-zinc-900 px-3 py-1 text-sm text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+              >
+                다시 생성
+              </button>
+            )
+          )}
+        </div>
       </div>
       {(state.text || running) && (
         <pre
           aria-busy={running}
-          className="min-h-32 whitespace-pre-wrap rounded-lg bg-zinc-50 p-4 font-mono text-sm leading-6 dark:bg-zinc-900"
+          className="min-h-32 whitespace-pre-wrap break-words rounded-lg bg-zinc-50 p-3 font-mono text-sm leading-6 dark:bg-zinc-900"
         >
           {state.text}
           {running && (
@@ -323,8 +383,7 @@ function PromptPanel({
       )}
       {state.synthesizer && (
         <p className="text-xs text-zinc-400">
-          synthesizer: {state.synthesizer}
-          {state.model && ` · ${state.model}`}
+          {state.model ?? state.synthesizer}
           {saveStatus && (
             <span className={saveStatus === "failed" ? "text-red-600" : ""}>
               {" · "}
@@ -333,6 +392,37 @@ function PromptPanel({
           )}
         </p>
       )}
-    </div>
+    </article>
+  );
+}
+
+/** 고르기 = 생성기에 붙여넣기. 그래서 카드마다 복사가 "이걸로"다. */
+function CopyButton({ label, text }: { label: string; text: string }) {
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <button
+      type="button"
+      aria-label={`${label} 프롬프트 복사`}
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => setCopied("done"),
+          () => setCopied("failed"),
+        )
+      }
+      className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+    >
+      {copied === "done"
+        ? "복사됨"
+        : copied === "failed"
+          ? "복사 실패"
+          : "복사"}
+    </button>
   );
 }
