@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { AnalysisResult } from "@/lib/analysis/types";
 import { diffTags, splitTags, TAG_SECTIONS } from "@/lib/history/compare";
 import type { HistoryItem, HistoryState } from "@/lib/history/history-state";
@@ -12,7 +12,8 @@ import { parsePromptSections } from "@/lib/synthesis/parse-sections";
 
 const MAX_SELECTED = 2;
 
-export function HistoryPanel({
+/** 생성 중에는 글자 조각마다 부모가 다시 그려진다 — 목록·비교 화면은 항목이 바뀔 때만 그린다. */
+export const HistoryPanel = memo(function HistoryPanel({
   status,
   notice,
   items,
@@ -126,7 +127,7 @@ export function HistoryPanel({
       )}
     </div>
   );
-}
+});
 
 const timeFormat = new Intl.DateTimeFormat("ko-KR", {
   month: "numeric",

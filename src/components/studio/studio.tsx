@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AnalysisResult, Tag } from "@/lib/analysis/types";
 import { type HistorySync, isSavableResult } from "@/lib/history/history-state";
 import {
@@ -44,35 +44,41 @@ export function Studio({
     status: "idle",
   });
   const analyzeRef = useRef<AbortController | null>(null);
-  const prompts = usePromptStreams();
+  const { streams, start, cancel, cancelAll, reset } = usePromptStreams();
   const history = useHistory();
+  const { save } = history;
   /** 지금 화면의 카드가 히스토리의 어느 항목인지 — 저장 상태를 카드에 보여주려고. */
   const [entryIds, setEntryIds] = useState(NO_ENTRIES);
 
-  function generate(analysis: AnalysisResult, direction: PromptDirection) {
-    setEntryIds((ids) => ({ ...ids, [direction]: null }));
-    void prompts.start(direction, analysis, {
-      onDone: (result) => {
-        if (!isSavableResult(result)) return;
-        const id = crypto.randomUUID();
-        setEntryIds((ids) => ({ ...ids, [direction]: id }));
-        history.save({
-          id,
-          createdAt: new Date().toISOString(),
-          analysis,
-          prompt: result.text,
-          synthesizer: result.synthesizer ?? "unknown",
-          model: result.model,
-          stopReason: result.stopReason,
-          direction,
-        });
-      },
-    });
-  }
+  // 글자 조각이 올 때마다 Studio 전체가 다시 그려진다. 카드·패널을 memo로 감싸 자기 props가 바뀔 때만
+  // 그리게 하려면 넘기는 콜백도 렌더마다 새로 만들면 안 된다.
+  const generate = useCallback(
+    (analysis: AnalysisResult, direction: PromptDirection) => {
+      setEntryIds((ids) => ({ ...ids, [direction]: null }));
+      void start(direction, analysis, {
+        onDone: (result) => {
+          if (!isSavableResult(result)) return;
+          const id = crypto.randomUUID();
+          setEntryIds((ids) => ({ ...ids, [direction]: id }));
+          save({
+            id,
+            createdAt: new Date().toISOString(),
+            analysis,
+            prompt: result.text,
+            synthesizer: result.synthesizer ?? "unknown",
+            model: result.model,
+            stopReason: result.stopReason,
+            direction,
+          });
+        },
+      });
+    },
+    [start, save],
+  );
 
   async function handleFile(file: File) {
     analyzeRef.current?.abort();
-    prompts.reset();
+    reset();
     setEntryIds(NO_ENTRIES);
 
     const invalid = validateUpload(file, acceptedExtensions);
@@ -103,10 +109,16 @@ export function Studio({
 
   const analysis =
     analysisState.status === "done" ? analysisState.analysis : null;
+  const regenerate = useCallback(
+    (direction: PromptDirection) => {
+      if (analysis) generate(analysis, direction);
+    },
+    [analysis, generate],
+  );
   const saveStatusOf = (direction: PromptDirection) =>
     history.items.find((item) => item.id === entryIds[direction])?.sync ?? null;
   const anyRunning = PROMPT_DIRECTIONS.some((direction) =>
-    isStreamRunning(prompts.streams[direction].status),
+    isStreamRunning(streams[direction].status),
   );
 
   return (
@@ -156,7 +168,7 @@ export function Studio({
           anyRunning && (
             <button
               type="button"
-              onClick={prompts.cancelAll}
+              onClick={cancelAll}
               className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
             >
               모두 중지
@@ -169,11 +181,11 @@ export function Studio({
             <PromptCard
               key={direction}
               direction={direction}
-              state={prompts.streams[direction]}
+              state={streams[direction]}
               saveStatus={saveStatusOf(direction)}
               canRegenerate={analysis !== null}
-              onCancel={() => prompts.cancel(direction)}
-              onRegenerate={() => analysis && generate(analysis, direction)}
+              onCancel={cancel}
+              onRegenerate={regenerate}
             />
           ))}
         </div>
@@ -216,7 +228,11 @@ function Section({
   );
 }
 
-function AnalysisCard({ analysis }: { analysis: AnalysisResult }) {
+const AnalysisCard = memo(function AnalysisCard({
+  analysis,
+}: {
+  analysis: AnalysisResult;
+}) {
   const stats: [string, string | number | null][] = [
     ["BPM", analysis.bpm],
     ["Key", analysis.key],
@@ -247,7 +263,7 @@ function AnalysisCard({ analysis }: { analysis: AnalysisResult }) {
       </p>
     </div>
   );
-}
+});
 
 function TagRow({ label, tags }: { label: string; tags: Tag[] }) {
   if (tags.length === 0) return null;
@@ -301,7 +317,8 @@ const SAVE_STATUS_TEXT: Record<HistorySync, string> = {
   failed: "히스토리 저장 실패 — 아래 목록에서 다시 시도할 수 있습니다",
 };
 
-function PromptCard({
+/** 다른 방향의 글자가 올 때는 다시 그리지 않는다 — `state`는 방향마다 따로 바뀐다. */
+const PromptCard = memo(function PromptCard({
   direction,
   state,
   saveStatus,
@@ -313,8 +330,8 @@ function PromptCard({
   state: PromptStreamState;
   saveStatus: HistorySync | null;
   canRegenerate: boolean;
-  onCancel: () => void;
-  onRegenerate: () => void;
+  onCancel: (direction: PromptDirection) => void;
+  onRegenerate: (direction: PromptDirection) => void;
 }) {
   const headingId = useId();
   const { name, hint } = DIRECTION_LABELS[direction];
@@ -350,7 +367,7 @@ function PromptCard({
           {running ? (
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => onCancel(direction)}
               aria-label={`${name} 중지`}
               className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
             >
@@ -360,7 +377,7 @@ function PromptCard({
             canRegenerate && (
               <button
                 type="button"
-                onClick={onRegenerate}
+                onClick={() => onRegenerate(direction)}
                 aria-label={`${name} 다시 생성`}
                 className="rounded-md bg-zinc-900 px-3 py-1 text-sm text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
               >
@@ -394,7 +411,7 @@ function PromptCard({
       )}
     </article>
   );
-}
+});
 
 /** 고르기 = 생성기에 붙여넣기. 그래서 카드마다 복사가 "이걸로"다. */
 function CopyButton({ label, text }: { label: string; text: string }) {
