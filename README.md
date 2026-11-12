@@ -5,6 +5,8 @@
 업로드 → 분석 API(어댑터로 교체 가능) → LLM(Claude 또는 Gemini)이 구조화된 프롬프트를 스트리밍으로 작성.
 결과는 히스토리에 저장되고, 두 개를 골라 섹션별로 나란히 비교할 수 있다.
 
+전체 흐름은 [docs/architecture.md](docs/architecture.md)에 그림으로 정리했다.
+
 ## 실행
 
 ```bash
