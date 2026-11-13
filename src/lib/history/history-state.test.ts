@@ -11,6 +11,7 @@ import {
   type HistoryState,
   initialHistoryState,
   isSavableResult,
+  neighborAfterRemove,
 } from "./history-state";
 
 const at = (hour: string) => `2026-10-23T${hour}:00:00.000Z`;
@@ -107,5 +108,20 @@ describe("isSavableResult", () => {
     expect(isSavableResult(done({ status: "error" }))).toBe(false);
     expect(isSavableResult(done({ stopReason: "refusal" }))).toBe(false);
     expect(isSavableResult(done({ text: "  " }))).toBe(false);
+  });
+});
+
+describe("neighborAfterRemove", () => {
+  const rows = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("moves to the row below, or above when the last row goes", () => {
+    expect(neighborAfterRemove(rows, "a")).toBe("b");
+    expect(neighborAfterRemove(rows, "b")).toBe("c");
+    expect(neighborAfterRemove(rows, "c")).toBe("b");
+  });
+
+  it("returns null when the list empties or the id is unknown", () => {
+    expect(neighborAfterRemove([{ id: "a" }], "a")).toBeNull();
+    expect(neighborAfterRemove(rows, "x")).toBeNull();
   });
 });

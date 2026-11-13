@@ -115,6 +115,9 @@ export function Studio({
     },
     [analysis, generate],
   );
+  const regenerateAll = () => {
+    for (const direction of PROMPT_DIRECTIONS) regenerate(direction);
+  };
   const saveStatusOf = (direction: PromptDirection) =>
     history.items.find((item) => item.id === entryIds[direction])?.sync ?? null;
   const anyRunning = PROMPT_DIRECTIONS.some((direction) =>
@@ -124,9 +127,10 @@ export function Studio({
   return (
     <div className="flex flex-col gap-8">
       <Section step={1} title="레퍼런스 업로드">
-        <label className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center transition-colors hover:border-zinc-500 dark:border-zinc-700 dark:hover:border-zinc-500">
+        {/* 입력이 sr-only라 키보드 포커스 표시를 감싼 label에 그린다. */}
+        <label className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center transition-colors hover:border-zinc-500 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foreground dark:border-zinc-700 dark:hover:border-zinc-500">
           <span className="font-medium">오디오 파일 선택</span>
-          <span className="text-sm text-zinc-500">
+          <span className="text-sm text-muted">
             {acceptLabel(acceptedExtensions)} — {MAX_UPLOAD_BYTES / 1024 / 1024}
             MB 이하
           </span>
@@ -145,14 +149,18 @@ export function Studio({
       </Section>
 
       <Section step={2} title="분석 결과">
-        {analysisState.status === "idle" && (
-          <p className="text-sm text-zinc-500">파일을 올리면 분석합니다.</p>
-        )}
-        {analysisState.status === "loading" && (
-          <p className="text-sm text-zinc-500" role="status">
-            {analysisState.fileName} 분석 중…
-          </p>
-        )}
+        {/* 상태 영역은 내용이 바뀔 때 읽힌다 — 상태마다 새로 붙이지 않고 하나를 계속 둔다. */}
+        <p
+          role="status"
+          className={
+            analysisState.status === "idle" ||
+            analysisState.status === "loading"
+              ? "text-sm text-muted"
+              : "sr-only"
+          }
+        >
+          {analysisStatusText(analysisState)}
+        </p>
         {analysisState.status === "error" && (
           <p className="text-sm text-red-600" role="alert">
             {analysisState.message}
@@ -165,13 +173,14 @@ export function Studio({
         step={3}
         title="생성 프롬프트"
         action={
-          anyRunning && (
+          analysis && (
+            // 카드 버튼처럼 중지 ↔ 다시 생성을 버튼 하나로 바꾼다. 버튼이 사라지면 키보드 포커스가 문서 처음으로 튄다.
             <button
               type="button"
-              onClick={cancelAll}
+              onClick={anyRunning ? cancelAll : regenerateAll}
               className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
             >
-              모두 중지
+              {anyRunning ? "모두 중지" : "모두 다시 생성"}
             </button>
           )
         }
@@ -215,10 +224,11 @@ function Section({
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const headingId = useId();
   return (
-    <section className="flex flex-col gap-3">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex min-h-8 items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-zinc-500">
+        <h2 id={headingId} className="text-sm font-semibold text-muted">
           {step}. {title}
         </h2>
         {action}
@@ -242,10 +252,10 @@ const AnalysisCard = memo(function AnalysisCard({
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl lang="en" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map(([label, value]) => (
           <div key={label}>
-            <dt className="text-xs text-zinc-500">{label}</dt>
+            <dt className="text-xs text-muted">{label}</dt>
             <dd className="font-medium">{value ?? "—"}</dd>
           </div>
         ))}
@@ -254,11 +264,11 @@ const AnalysisCard = memo(function AnalysisCard({
       <TagRow label="Mood" tags={analysis.moods} />
       <TagRow label="Instruments" tags={analysis.instruments} />
       {analysis.description && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p lang="en" className="text-sm text-zinc-600 dark:text-zinc-400">
           {analysis.description}
         </p>
       )}
-      <p className="text-xs text-zinc-400">
+      <p className="text-xs text-muted">
         {analysis.source.fileName} · analyzer: {analysis.analyzer}
       </p>
     </div>
@@ -268,21 +278,34 @@ const AnalysisCard = memo(function AnalysisCard({
 function TagRow({ label, tags }: { label: string; tags: Tag[] }) {
   if (tags.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="w-24 text-xs text-zinc-500">{label}</span>
+    <div lang="en" className="flex flex-wrap items-center gap-2">
+      <span className="w-24 text-xs text-muted">{label}</span>
       {tags.map((tag) => (
         <span
           key={tag.label}
           className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-sm dark:bg-zinc-800"
         >
           {tag.label}
-          <span className="ml-1 text-xs text-zinc-400">
+          <span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">
             {Math.round(tag.score * 100)}
           </span>
         </span>
       ))}
     </div>
   );
+}
+
+function analysisStatusText(state: AnalysisState): string {
+  switch (state.status) {
+    case "idle":
+      return "파일을 올리면 분석합니다.";
+    case "loading":
+      return `${state.fileName} 분석 중…`;
+    case "done":
+      return "분석을 마쳤습니다. 세 방향의 프롬프트를 생성합니다.";
+    case "error":
+      return ""; // 오류는 role="alert"가 따로 읽는다.
+  }
 }
 
 const STOP_REASON_NOTICE: Record<string, string> = {
@@ -351,55 +374,57 @@ const PromptCard = memo(function PromptCard({
         <h3 id={headingId} className="font-medium">
           {name}
         </h3>
-        <p className="text-xs text-zinc-500">{hint}</p>
+        <p className="text-xs text-muted">{hint}</p>
       </header>
       <div className="flex items-center justify-between gap-2">
         <p
           role="status"
-          className={`text-sm ${failed ? "text-red-600" : "text-zinc-500"}`}
+          className={`text-sm ${failed ? "text-red-600" : "text-muted"}`}
         >
+          {/* 세 카드의 상태가 함께 바뀌어서, 읽을 때 어느 카드인지 앞에 붙인다. */}
+          <span className="sr-only">{name}: </span>
           {statusText(state)}
         </p>
         <div className="flex shrink-0 gap-1.5">
           {state.status === "done" && state.text && (
             <CopyButton label={name} text={state.text} />
           )}
-          {running ? (
+          {(running || canRegenerate) && (
+            // 중지 ↔ 다시 생성을 버튼 하나로 — 눌러서 바뀌어도 포커스가 그 자리에 남는다.
             <button
               type="button"
-              onClick={() => onCancel(direction)}
-              aria-label={`${name} 중지`}
-              className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              onClick={() =>
+                running ? onCancel(direction) : onRegenerate(direction)
+              }
+              className={
+                running
+                  ? "rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  : "rounded-md border border-transparent bg-zinc-900 px-3 py-1 text-sm text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+              }
             >
-              중지
+              <span className="sr-only">{name} </span>
+              {running ? "중지" : "다시 생성"}
             </button>
-          ) : (
-            canRegenerate && (
-              <button
-                type="button"
-                onClick={() => onRegenerate(direction)}
-                aria-label={`${name} 다시 생성`}
-                className="rounded-md bg-zinc-900 px-3 py-1 text-sm text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-              >
-                다시 생성
-              </button>
-            )
           )}
         </div>
       </div>
       {(state.text || running) && (
         <pre
+          lang="en"
           aria-busy={running}
           className="min-h-32 whitespace-pre-wrap break-words rounded-lg bg-zinc-50 p-3 font-mono text-sm leading-6 dark:bg-zinc-900"
         >
           {state.text}
           {running && (
-            <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-zinc-400" />
+            <span
+              aria-hidden
+              className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-zinc-400 motion-reduce:animate-none"
+            />
           )}
         </pre>
       )}
       {state.synthesizer && (
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-muted">
           {state.model ?? state.synthesizer}
           {saveStatus && (
             <span className={saveStatus === "failed" ? "text-red-600" : ""}>
@@ -424,22 +449,32 @@ function CopyButton({ label, text }: { label: string; text: string }) {
   }, [copied]);
 
   return (
-    <button
-      type="button"
-      aria-label={`${label} 프롬프트 복사`}
-      onClick={() =>
-        navigator.clipboard.writeText(text).then(
-          () => setCopied("done"),
-          () => setCopied("failed"),
-        )
-      }
-      className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-    >
-      {copied === "done"
-        ? "복사됨"
-        : copied === "failed"
-          ? "복사 실패"
-          : "복사"}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          navigator.clipboard.writeText(text).then(
+            () => setCopied("done"),
+            () => setCopied("failed"),
+          )
+        }
+        className="rounded-md border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+      >
+        <span className="sr-only">{label} 프롬프트 </span>
+        {copied === "done"
+          ? "복사됨"
+          : copied === "failed"
+            ? "복사 실패"
+            : "복사"}
+      </button>
+      {/* 포커스가 있는 버튼의 글자가 바뀌는 것만으로는 화면 낭독기가 다시 읽지 않는다. */}
+      <span role="status" className="sr-only">
+        {copied === "done"
+          ? `${label} 프롬프트를 복사했습니다.`
+          : copied === "failed"
+            ? "복사하지 못했습니다."
+            : ""}
+      </span>
+    </>
   );
 }

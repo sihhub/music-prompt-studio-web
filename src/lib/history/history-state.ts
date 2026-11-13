@@ -85,6 +85,16 @@ export function applyPendingOp(
   }
 }
 
+/** 항목을 지운 뒤 포커스를 둘 이웃 — 아래 항목, 없으면 위 항목, 목록이 비면 null. */
+export function neighborAfterRemove(
+  items: readonly { id: string }[],
+  id: string,
+): string | null {
+  const index = items.findIndex((item) => item.id === id);
+  if (index === -1) return null;
+  return (items[index + 1] ?? items[index - 1])?.id ?? null;
+}
+
 /** 히스토리에 남길 만한 결과인지. 중지·오류로 끝난 것과 거절 응답은 남기지 않는다. */
 export function isSavableResult(result: PromptStreamState): boolean {
   return (
