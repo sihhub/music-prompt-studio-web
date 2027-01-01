@@ -41,8 +41,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Claude Code local instructions (not committed)
-CLAUDE.local.md
-
 # local history store (HISTORY_STORE=file)
 /.data/
