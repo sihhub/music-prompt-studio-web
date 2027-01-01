@@ -1,5 +1,7 @@
 # Music Prompt Studio
 
+[![verify](https://github.com/sihhub/music-prompt-studio-web/actions/workflows/verify.yml/badge.svg)](https://github.com/sihhub/music-prompt-studio-web/actions/workflows/verify.yml)
+
 레퍼런스 음원을 올리면 분석 결과를 음악 생성 프롬프트로 바꿔주는 웹 앱. 2026년 10월부터 11월까지 만든 개인 프로젝트이고, 지금은 개발을 마쳤다.
 
 ![세 방향의 프롬프트가 동시에 스트리밍되는 화면](docs/images/streaming.gif)
